@@ -22,7 +22,7 @@ fax.pielka.sh {
 	}
 
 	# Three prints per ten minutes per address, refused prints included.
-	# Everything else, the page and the wall, is never limited.
+	# Everything else, the page included, is never limited.
 	rate_limit {
 		zone prints {
 			match {
@@ -51,7 +51,7 @@ fax.pielka.sh {
 
 	handle {
 		root * /srv/web
-		# Clean page URLs: /prints serves prints.html.
+		# Clean page URLs: /about would serve about.html.
 		try_files {path} {path}.html
 		file_server
 	}

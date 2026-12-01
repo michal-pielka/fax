@@ -49,8 +49,8 @@ and restarts Mosquitto or reloads Caddy only if their config changed.
 ## Rate limit
 
 Caddy allows each address three `POST /api/print` per ten minutes and
-answers the rest with `429` and a message the page shows. The page, the
-wall and the rest of the API are never limited. Change it in the
+answers the rest with `429` and a message the page shows. The page and the
+rest of the API are never limited. Change it in the
 `rate_limit` block of the Caddyfile; `update.sh` restarts Caddy when that
 file changes. The counts live in Caddy's memory and reset on a restart.
 
@@ -59,34 +59,6 @@ Stock Caddy has no rate limiting, so the stack runs its own Caddy image
 Like the other packages it starts out private, which the registry login
 above already covers.
 
-## The wall at /prints
-
-Every print the printer confirms is appended to `prints.jsonl` in the `wall`
-volume and pushed live to anyone watching `/prints`. Refused or unconfirmed
-prints never appear.
-
-Take one down (the id is in its link, `/prints#<id>`):
-
-```sh
-./deploy/hide.sh <id>
-```
-
-Backfilling old prints reads the gateway's logs. Docker keeps logs per
-container, and a deploy that pulls a new gateway image replaces the
-container, so save them first:
-
-```sh
-docker compose logs --no-color gateway > ~/gateway-logs.txt   # before update.sh
-./deploy/update.sh
-docker compose stop gateway
-docker compose run --rm -T --no-deps gateway \
-  -wall-dir=/var/lib/fax/wall -photos-dir=/var/lib/fax/photos -backfill < ~/gateway-logs.txt
-docker compose start gateway
-```
-
-The gateway is stopped because backfill rewrites the file it appends to.
-Logs carry no styles, so backfilled text comes back plain. A photo is
-included only if its log line survived. Running it twice adds nothing twice.
 
 ## Rolling back
 
