@@ -64,14 +64,10 @@ func (f *fakeDispatcher) State(context.Context) (State, error) {
 }
 
 func newAPI(r Renderer, d Dispatcher) *api {
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	wall, _ := OpenWall("") // in memory: cannot fail
-
 	return &api{
 		renderer:   r,
 		dispatcher: d,
-		wall:       wall,
-		log:        log,
+		log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 }
 
@@ -366,9 +362,11 @@ func TestRemovedAndMismatchedRoutes(t *testing.T) {
 		want         int
 	}{
 		// Printing is synchronous, so there is no job resource to fetch and
-		// no event stream to follow.
+		// no event stream to follow. The wall is gone too.
 		{http.MethodGet, "/api/jobs/abc", http.StatusNotFound},
 		{http.MethodGet, "/api/events", http.StatusNotFound},
+		{http.MethodGet, "/api/prints", http.StatusNotFound},
+		{http.MethodGet, "/api/prints/stream", http.StatusNotFound},
 		{http.MethodGet, "/api/print", http.StatusMethodNotAllowed},
 		{http.MethodPost, "/api/state", http.StatusMethodNotAllowed},
 	}
