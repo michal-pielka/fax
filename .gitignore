@@ -10,3 +10,4 @@ target/
 deploy/mosquitto/passwd
 
 docs/
+data/
