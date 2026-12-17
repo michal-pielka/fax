@@ -25,10 +25,12 @@ const FOREVER: TickType_t = TickType_t::MAX;
 /// library packetises it. Jobs are written in pieces of this.
 const CHUNK: usize = 4096;
 
-/// The printer as currently attached: its handle and the two endpoints.
+/// The printer as currently attached: its handle, the interface we claimed,
+/// and the two endpoints.
 #[derive(Clone, Copy)]
 struct Attached {
     dev: usb_device_handle_t,
+    intf: u8,
     out: u8,
     inp: u8,
 }
@@ -107,10 +109,10 @@ pub fn open() -> Result<Usb, EspError> {
                     }
                     Plug::Gone(dev) => {
                         let mut cur = lock.lock().unwrap();
-                        if cur.map(|a| a.dev) == Some(dev) {
+                        if let Some(a) = cur.filter(|a| a.dev == dev) {
                             log::warn!("printer detached from usb");
                             *cur = None;
-                            usb_host_device_close(client_addr as usb_host_client_handle_t, dev);
+                            detach(client_addr as usb_host_client_handle_t, a);
                         }
                     }
                 }
@@ -150,12 +152,36 @@ fn spawn(name: &str, stack: usize, f: impl FnOnce() + Send + 'static) {
         .expect("thread");
 }
 
+/// Let go of a printer that has gone. Both steps matter: the host library
+/// frees a gone device only once every client has closed it, and refuses the
+/// close while an interface is still claimed. Until it is freed the root port
+/// is never recycled, so the printer coming back is never even enumerated --
+/// the board stays deaf to it until a reboot.
+unsafe fn detach(client: usb_host_client_handle_t, a: Attached) {
+    if let Err(e) = esp!(usb_host_interface_release(client, a.dev, a.intf)) {
+        log::error!("cannot release the printer's interface: {e}");
+    }
+    if let Err(e) = esp!(usb_host_device_close(client, a.dev)) {
+        log::error!("cannot close the printer: {e}; it will not be seen again");
+    }
+}
+
 /// Open the device at `addr`, find its printer interface and endpoints, and
-/// claim the interface. Anything else on the bus is refused.
+/// claim the interface. Anything else on the bus is refused, and closed: a
+/// device left open is never freed, and its port never recycled.
 unsafe fn attach(client: usb_host_client_handle_t, addr: u8) -> Result<Attached, EspError> {
     let mut dev: usb_device_handle_t = ptr::null_mut();
     esp!(usb_host_device_open(client, addr, &mut dev))?;
 
+    let claimed = claim(client, dev);
+    if claimed.is_err() {
+        usb_host_device_close(client, dev);
+    }
+    claimed
+}
+
+/// The part of `attach` that runs on an opened device.
+unsafe fn claim(client: usb_host_client_handle_t, dev: usb_device_handle_t) -> Result<Attached, EspError> {
     let mut cd: *const usb_config_desc_t = ptr::null();
     esp!(usb_host_get_active_config_descriptor(dev, &mut cd))?;
     // The total length at offset 2 covers every interface and endpoint
@@ -189,13 +215,12 @@ unsafe fn attach(client: usb_host_client_handle_t, addr: u8) -> Result<Attached,
     }
 
     let (Some(intf), Some(out), Some(inp)) = (intf, out, inp) else {
-        usb_host_device_close(client, dev);
         return Err(EspError::from_infallible::<ESP_ERR_NOT_SUPPORTED>());
     };
 
     esp!(usb_host_interface_claim(client, dev, intf, 0))?;
 
-    Ok(Attached { dev, out, inp })
+    Ok(Attached { dev, intf, out, inp })
 }
 
 impl Usb {
